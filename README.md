@@ -214,3 +214,70 @@ cv2.imwrite("output.jpg", edges)
 ```
 
 ---
+
+# 🛠️ Image Processing Tool (CLI + Colab)
+
+All the steps above are wrapped into a small reusable toolkit, so the same
+operations can be run from a terminal **or** from Google Colab using the
+**same code**.
+
+## Project layout
+
+```
+improc/                 shared core — pure functions (no print/show/save)
+  basics.py             info, grayscale, resize
+  filters.py            blur, median, bilateral, denoise, sharpen
+  enhance.py            equalize, CLAHE, brightness/contrast, auto contrast
+  edges.py              canny, sobel, laplacian, threshold, contours
+  morph.py              dilate, erode, open, close
+  utils.py              before/after side-by-side helper
+  io.py                 load (path / URL / bytes), save (unicode-safe)
+app.py                  local CLI front-end
+colab_demo.ipynb        Colab notebook — imports the same improc package
+tests/test_core.py      quick self-checks
+requirements.txt
+```
+
+## Local version (CLI)
+
+```bash
+pip install -r requirements.txt
+
+python app.py "Fundamentals & Pixel Operations/image.jpg" --op info
+python app.py image.jpg --op gray --out gray.png
+python app.py image.jpg --op canny --low 80 --high 160 --show
+python app.py image.jpg --op resize --width 400 --keep-aspect
+python app.py image.jpg --op threshold --method adaptive
+python app.py image.jpg --op contours --min-area 50
+python app.py --batch ./images --op gray --outdir ./out
+python app.py --ops
+```
+
+| Option | Meaning |
+|---|---|
+| `--op` | operation to run (`--ops` lists them all) |
+| `--out` | output path (default: `<name>_<op>.png`) |
+| `--show` | show a before/after window (matplotlib) |
+| `--batch DIR` + `--outdir DIR` | process every image in a folder |
+| `--width` / `--height` / `--scale` | resize options |
+| `--ksize` / `--sigma` | blur kernel and sigma |
+| `--low` / `--high` | Canny thresholds |
+| `--method` | `binary`, `otsu` or `adaptive` threshold |
+| `--morph` / `--kernel` | `dilate`, `erode`, `open`, `close` |
+| `--min-area` | ignore contours smaller than this |
+
+## Colab version
+
+1. Open `colab_demo.ipynb` in Google Colab.
+2. Run the cells top to bottom — the notebook clones this repo and imports
+   `improc`, so there is no duplicated logic.
+3. Upload an image, pick an operation from the dropdown, drag the slider and
+   download the result.
+
+## Tests
+
+```bash
+python tests/test_core.py
+```
+
+---
