@@ -25,33 +25,50 @@ def _pad_to(image, height, width, value=255):
     )
 
 
-def side_by_side(before, after, labels=("Before", "After"), gap=12, bar=34, bg=255):
-    """Build one image with ``before`` and ``after`` next to each other.
+def compose_row(images, labels=None, gap=12, bar=34, bg=255):
+    """Lay images out in one horizontal row, optionally with a label bar.
 
-    Images of different sizes are padded (centred) to the same canvas, so
-    this also works after a resize.
+    Images of different sizes are padded (centred) to the same cell size, so
+    this also works after a resize or channel split.
     """
-    left = to_bgr(before)
-    right = to_bgr(after)
+    if not images:
+        raise ValueError("compose_row needs at least one image")
 
-    height = max(left.shape[0], right.shape[0])
-    width = max(left.shape[1], right.shape[1])
-    left = _pad_to(left, height, width, bg)
-    right = _pad_to(right, height, width, bg)
+    tiles = [to_bgr(image) for image in images]
+    height = max(tile.shape[0] for tile in tiles)
+    width = max(tile.shape[1] for tile in tiles)
+    tiles = [_pad_to(tile, height, width, bg) for tile in tiles]
 
     divider = np.full((height, gap, 3), bg, dtype=np.uint8)
-    canvas = np.hstack([left, divider, right])
+    parts = []
+    for index, tile in enumerate(tiles):
+        if index:
+            parts.append(divider)
+        parts.append(tile)
+    canvas = np.hstack(parts)
 
-    strip = np.full((bar, canvas.shape[1], 3), bg, dtype=np.uint8)
-    for text, x in zip(labels, (0, width + gap)):
-        cv2.putText(
-            strip,
-            str(text),
-            (x + 10, bar - 10),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            0.7,
-            (0, 0, 0),
-            2,
-            cv2.LINE_AA,
-        )
-    return np.vstack([strip, canvas])
+    if labels:
+        strip = np.full((bar, canvas.shape[1], 3), bg, dtype=np.uint8)
+        x = 0
+        for index, label in enumerate(labels):
+            if index:
+                x += gap
+            cv2.putText(
+                strip,
+                str(label),
+                (x + 10, bar - 10),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.7,
+                (0, 0, 0),
+                2,
+                cv2.LINE_AA,
+            )
+            x += width
+        canvas = np.vstack([strip, canvas])
+    return canvas
+
+
+def side_by_side(before, after, labels=("Before", "After"), gap=12, bar=34, bg=255):
+    """Build one image with ``before`` and ``after`` next to each other."""
+    return compose_row([before, after], labels=labels, gap=gap, bar=bar, bg=bg)
+

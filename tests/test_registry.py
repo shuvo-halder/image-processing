@@ -21,9 +21,23 @@ def sample_image():
     )
 
 
+def extra_params(image):
+    return {
+        "resize": {"width": 80},
+        "crop": {"width": 40, "height": 30},
+        "rotate": {"angle": 15},
+        "perspective": {"points": "10,10,550,10,550,350,10,350"},
+        "inrange": {"lower": "0,0,0", "upper": "255,255,255"},
+        "pad": {"left": 5},
+        "blend": {"other": image},
+        "bitwise": {"other": image},
+        "watermark": {"text": "hi"},
+    }
+
+
 def test_every_operation_runs():
     image = sample_image()
-    extra = {"resize": {"width": 80}}
+    extra = extra_params(image)
     for name in ops.OPERATIONS:
         result, summary = ops.run_operation(name, image, extra.get(name))
         assert result is None or isinstance(result, np.ndarray), name

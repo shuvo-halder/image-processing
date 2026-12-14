@@ -8,7 +8,19 @@ from this registry, so a new operation is added once and appears everywhere.
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from . import basics, edges, enhance, filters, morph
+from . import (
+    basics,
+    color,
+    compose,
+    edges,
+    enhance,
+    filters,
+    geometry,
+    io,
+    morph,
+    noise,
+    utils,
+)
 
 # Kinds of parameters the CLI/UI know how to build controls for.
 KINDS = ("int", "float", "str", "bool", "choice")
@@ -82,6 +94,72 @@ def _morph(image, p):
 def _threshold(image, p):
     result = edges.threshold(image, p["method"], p["value"], p["block"], p["c_value"])
     return result, f"threshold method: {p['method']}"
+
+
+def _crop(image, p):
+    result = geometry.crop(image, p["x"], p["y"], p["width"], p["height"])
+    return result, f"cropped to {basics.info(result)['resolution']}"
+
+
+def _pad(image, p):
+    result = geometry.pad(
+        image,
+        p["left"],
+        p["top"],
+        p["right"],
+        p["bottom"],
+        p["pad_value"],
+        p["pad_mode"],
+    )
+    return result, f"padded to {basics.info(result)['resolution']}"
+
+
+def _perspective(image, p):
+    result = geometry.warp_perspective(
+        image, p["points"], p["width"], p["height"], p["border_value"]
+    )
+    return result, f"warped to {basics.info(result)['resolution']}"
+
+
+def _in_range(image, p):
+    mask = color.in_range(image, p["lower"], p["upper"], p["colorspace"])
+    coverage = 100.0 * float(mask.mean()) / 255.0
+    return mask, f"mask coverage: {coverage:.1f}%"
+
+
+def _split(image, p):
+    names = color.channel_names(image)
+    channels = [basics.to_bgr(channel) for channel in color.split_channels(image)]
+    preview = utils.compose_row(channels, labels=names)
+    return preview, f"channels: {len(channels)}"
+
+
+def _blend(image, p):
+    other = io.load_image(p["other"])
+    return compose.blend(image, other, p["alpha"]), f"blended with {p['other']}"
+
+
+def _bitwise(image, p):
+    other = io.load_image(p["other"])
+    result = compose.bitwise(image, other, p["bitwise_op"])
+    return result, f"bitwise {p['bitwise_op']} with {p['other']}"
+
+
+def _watermark(image, p):
+    result = compose.watermark(
+        image,
+        p["text"],
+        p["position"],
+        p["text_scale"],
+        p["opacity"],
+        p["color"],
+    )
+    return result, f"watermark: {p['text']}"
+
+
+def _noise(image, p):
+    result = noise.add_noise(image, p["kind"], p["level"], p["seed"])
+    return result, f"noise: {p['kind']} (level {p['level']})"
 
 
 def _build_operations():
@@ -220,6 +298,206 @@ def _build_operations():
                 Param("iterations", "int", 1, "number of iterations"),
             ),
         ),
+        Op(
+            "crop",
+            "cut out a rectangle",
+            _crop,
+            (
+                Param("x", "int", 0, "left offset"),
+                Param("y", "int", 0, "top offset"),
+                Param("width", "int", None, "crop width", required=True),
+                Param("height", "int", None, "crop height", required=True),
+            ),
+        ),
+        Op(
+            "rotate",
+            "rotate the image by an angle",
+            lambda image, p: (
+                geometry.rotate(image, p["angle"], p["expand"], p["border_value"]),
+                f"rotated {p['angle']} deg",
+            ),
+            (
+                Param(
+                    "angle",
+                    "float",
+                    None,
+                    "counter-clockwise angle in degrees",
+                    required=True,
+                ),
+                Param("expand", "bool", False, "grow canvas so nothing is cut off"),
+                Param("border_value", "int", 0, "fill value for empty border"),
+            ),
+        ),
+        Op(
+            "flip",
+            "flip horizontally / vertically",
+            lambda image, p: (
+                geometry.flip(image, p["direction"]),
+                f"flipped {p['direction']}",
+            ),
+            (
+                Param(
+                    "direction",
+                    "choice",
+                    "horizontal",
+                    "flip direction",
+                    tuple(geometry.FLIP_DIRECTIONS),
+                ),
+            ),
+        ),
+        Op(
+            "pad",
+            "add a border around the image",
+            _pad,
+            (
+                Param("left", "int", 0, "border on the left"),
+                Param("top", "int", 0, "border on the top"),
+                Param("right", "int", 0, "border on the right"),
+                Param("bottom", "int", 0, "border on the bottom"),
+                Param("pad_value", "int", 255, "fill value for constant mode"),
+                Param(
+                    "pad_mode",
+                    "choice",
+                    "constant",
+                    "border mode",
+                    tuple(geometry.PAD_MODES),
+                ),
+            ),
+        ),
+        Op(
+            "perspective",
+            "flatten a quadrilateral (4 corners) into a rectangle",
+            _perspective,
+            (
+                Param(
+                    "points",
+                    "str",
+                    None,
+                    "four corners x1,y1,x2,y2,x3,y3,x4,y4",
+                    required=True,
+                ),
+                Param("width", "int", None, "output width (auto if omitted)"),
+                Param("height", "int", None, "output height (auto if omitted)"),
+                Param("border_value", "int", 0, "fill value for empty border"),
+            ),
+        ),
+        Op(
+            "hsv",
+            "convert to HSV colour space",
+            lambda image, p: (color.to_hsv(image), ""),
+        ),
+        Op(
+            "inrange",
+            "colour range mask (like cv2.inRange)",
+            _in_range,
+            (
+                Param(
+                    "lower",
+                    "str",
+                    None,
+                    "lower bound like 0,100,100 (H,S,V)",
+                    required=True,
+                ),
+                Param(
+                    "upper",
+                    "str",
+                    None,
+                    "upper bound like 10,255,255",
+                    required=True,
+                ),
+                Param(
+                    "colorspace",
+                    "choice",
+                    "hsv",
+                    "colour space of the bounds",
+                    ("bgr", "hsv"),
+                ),
+            ),
+        ),
+        Op(
+            "split",
+            "show colour channels side by side",
+            _split,
+            (),
+        ),
+        Op(
+            "histogram",
+            "plot the intensity histogram",
+            lambda image, p: (color.histogram_plot(image, p["hist_mode"]), ""),
+            (
+                Param(
+                    "hist_mode",
+                    "choice",
+                    "rgb",
+                    "histogram type",
+                    ("gray", "rgb"),
+                ),
+            ),
+        ),
+        Op(
+            "blend",
+            "blend with another image",
+            _blend,
+            (
+                Param(
+                    "other",
+                    "str",
+                    None,
+                    "second image path or URL",
+                    required=True,
+                ),
+                Param("alpha", "float", 0.5, "weight of the second image (0-1)"),
+            ),
+        ),
+        Op(
+            "bitwise",
+            "bitwise AND / OR / XOR with another image",
+            _bitwise,
+            (
+                Param(
+                    "other",
+                    "str",
+                    None,
+                    "second image path or URL",
+                    required=True,
+                ),
+                Param(
+                    "bitwise_op",
+                    "choice",
+                    "and",
+                    "bitwise operation",
+                    ("and", "or", "xor"),
+                ),
+            ),
+        ),
+        Op(
+            "watermark",
+            "draw a semi-transparent text watermark",
+            _watermark,
+            (
+                Param("text", "str", None, "watermark text", required=True),
+                Param(
+                    "position",
+                    "choice",
+                    "bottom-right",
+                    "where to place the text",
+                    compose.POSITIONS,
+                ),
+                Param("text_scale", "float", 0.7, "font scale"),
+                Param("opacity", "float", 0.5, "0 = invisible, 1 = solid"),
+                Param("color", "str", "255,255,255", "r,g,b or colour name"),
+            ),
+        ),
+        Op(
+            "noise",
+            "add synthetic noise (gaussian / salt_pepper / speckle)",
+            _noise,
+            (
+                Param("kind", "choice", "gaussian", "noise type", noise.NOISE_KINDS),
+                Param("level", "float", 25.0, "noise strength"),
+                Param("seed", "int", 0, "random seed"),
+            ),
+        ),
     ]
     return {op.name: op for op in registered}
 
@@ -248,7 +526,7 @@ def _coerce(param, value):
                 f"{param.name} must be one of {param.choices}, got {value!r}"
             )
         return text
-    return str(value)
+    return value
 
 
 def resolve_params(declared, raw):
