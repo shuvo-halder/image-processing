@@ -11,7 +11,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from improc import ops, pipeline, presets, utils, video
+from improc import apps, ops, pipeline, presets, utils, video
 from improc.io import ImageLoadError, load_image, save_image
 from improc.ops import OPERATIONS, collect_flag_specs
 
@@ -47,6 +47,9 @@ EXAMPLES = """examples:
   python app.py --list-presets
   python app.py --batch ./images --op gray --outdir ./out --jobs 4 --report report.csv --collage
   python app.py --video clip.mp4 --op gray --outdir frames --every 5 --max-frames 20
+  python app.py photo.jpg --app face-blur --face-mode pixelate --out safe.png
+  python app.py ./photos --app gallery --cols 5 --out gallery.png
+  python app.py --apps
   python app.py --ui
   python app.py --ops
 """
@@ -55,15 +58,24 @@ EXAMPLES = """examples:
 class Job:
     """One operation or pipeline, ready to run on any image."""
 
-    def __init__(self, op=None, explicit=None, pipeline_text=None, label=None):
+    def __init__(
+        self, op=None, explicit=None, pipeline_text=None, label=None, app=None
+    ):
         self.op = op
+        self.app = app
         self.explicit = dict(explicit or {})
         self.pipeline_text = pipeline_text
-        self.label = label or ("pipeline" if pipeline_text else op)
+        self.label = label or (
+            app or ("pipeline" if pipeline_text else op)
+        )
 
     def run(self, image, source=None):
         """Return ``(result, summary, detail, seconds)``."""
         started = time.perf_counter()
+        if self.app:
+            result, summary = apps.run_app(self.app, image, self.explicit)
+            summary = summary or ""
+            return result, summary, summary, time.perf_counter() - started
         if self.pipeline_text:
             result, report = pipeline.run_pipeline(
                 self.pipeline_text, image, source=source, overrides=self.explicit
@@ -123,6 +135,10 @@ def build_parser():
     parser.add_argument("--ops", action="store_true", help="list operations and exit")
     parser.add_argument(
         "--op", help="operation to run, e.g. gray / canny (see --ops)"
+    )
+    parser.add_argument("--apps", action="store_true", help="list mini-project apps and exit")
+    parser.add_argument(
+        "--app", metavar="NAME", help="run a mini project, e.g. scan (see --apps)"
     )
     parser.add_argument(
         "--pipeline",
@@ -192,15 +208,16 @@ def build_parser():
     )
     parser.add_argument("--quiet", action="store_true", help="only print errors")
 
-    specs = collect_flag_specs(OPERATIONS)
-    group = parser.add_argument_group("operation parameters")
+    specs = collect_flag_specs(OPERATIONS, apps.APPS)
+    group = parser.add_argument_group("operation / app parameters")
     add_param_flags(group, specs)
     return parser
 
 
 def explicit_values(args, specs=None):
     """Parameter values the user actually passed on the command line."""
-    specs = specs if specs is not None else collect_flag_specs(OPERATIONS)
+    if specs is None:
+        specs = collect_flag_specs(OPERATIONS, apps.APPS)
     explicit = {}
     for name in specs:
         value = getattr(args, name, None)
@@ -331,6 +348,42 @@ def run_single(args, job):
 
     if args.show:
         show_pair(image, result, job.label)
+    return 0
+
+
+def run_folder_app(args, explicit):
+    if args.batch or args.video:
+        raise ValueError("folder apps take a folder as the single input")
+    if not os.path.isdir(args.input):
+        raise ValueError(f"not a directory: {args.input}")
+    started = time.perf_counter()
+    result, summary = apps.run_folder_app(args.app, args.input, explicit)
+    seconds = time.perf_counter() - started
+    if summary and not args.quiet:
+        print(summary)
+
+    source = args.input.rstrip("/\\")
+    output = args.out or default_output(source, args.app, args.format)
+    output = apply_format(output, args.format)
+    saved = save_image(output, result, quality=args.out_quality)
+    if not args.quiet:
+        print(f"saved: {saved}")
+
+    if args.report:
+        report_path = write_report(
+            args.report,
+            [
+                {
+                    "input": args.input,
+                    "output": saved,
+                    "status": "ok",
+                    "seconds": f"{seconds:.3f}",
+                    "summary": summary or "",
+                }
+            ],
+        )
+        if not args.quiet:
+            print(f"report: {report_path}")
     return 0
 
 
@@ -520,8 +573,17 @@ def print_operations():
         print(f"  {name:<{width}}  {OPERATIONS[name].help}")
 
 
+def print_apps():
+    print(apps.format_apps())
+
+
 def build_job(args, parser):
     explicit = explicit_values(args)
+    if args.app:
+        if args.op or args.pipeline or args.preset:
+            parser.error("use only one of --op, --pipeline, --preset, --app")
+        apps.get_app(args.app)
+        return Job(app=args.app, explicit=explicit, label=args.app)
     if args.preset:
         if args.op or args.pipeline:
             parser.error("use only one of --op, --pipeline, --preset")
@@ -534,7 +596,9 @@ def build_job(args, parser):
         return Job(explicit=explicit, pipeline_text=args.pipeline, label="pipeline")
     if args.op:
         return Job(op=args.op, explicit=explicit, label=args.op)
-    parser.error("--op, --pipeline or --preset is required (run --ops to see the list)")
+    parser.error(
+        "--op, --pipeline, --preset or --app is required (run --ops / --apps)"
+    )
 
 
 def main(argv=None):
@@ -543,6 +607,9 @@ def main(argv=None):
 
     if args.ops:
         print_operations()
+        return 0
+    if args.apps:
+        print_apps()
         return 0
 
     try:
@@ -569,6 +636,11 @@ def main(argv=None):
         format_extension(args.format)
         if args.out_quality is not None and not 1 <= args.out_quality <= 100:
             parser.error("--out-quality must be between 1 and 100")
+
+        if args.app and args.app in apps.APPS and apps.APPS[args.app].folder:
+            if args.batch or args.video:
+                parser.error("folder apps take a folder as the single input")
+            return run_folder_app(args, explicit_values(args))
 
         job = build_job(args, parser)
         if args.batch:

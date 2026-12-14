@@ -7,6 +7,7 @@ locally (app.py) and inside Google Colab (colab_demo.ipynb).
 
 from . import (
     analysis,
+    apps,
     basics,
     color,
     compose,
@@ -32,6 +33,7 @@ from . import (
 
 __all__ = [
     "analysis",
+    "apps",
     "basics",
     "color",
     "compose",
