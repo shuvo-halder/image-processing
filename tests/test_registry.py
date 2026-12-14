@@ -36,19 +36,22 @@ def extra_params(image):
         "feature-match": {"other": image},
         "stitch": {"others": image},
         "metrics": {"reference": image},
+        "inpaint": {"rect": "50,50,100,80"},
     }
+
+
+# Heavy / optional operations are skipped in the generic loop; they need
+# model downloads or extra packages and have their own checks.
+OPTIONAL = {"stitch", "ocr", "detect", "classify", "superres", "remove-bg"}
 
 
 def test_every_operation_runs():
     image = sample_image()
     extra = extra_params(image)
     for name in ops.OPERATIONS:
-        try:
-            result, summary = ops.run_operation(name, image, extra.get(name))
-        except ValueError:
-            # stitching two copies of the same photo has no real overlap
-            assert name == "stitch", f"{name} raised unexpectedly"
+        if name in OPTIONAL:
             continue
+        result, summary = ops.run_operation(name, image, extra.get(name))
         assert result is None or isinstance(result, np.ndarray), name
         assert isinstance(summary, str), name
 

@@ -20,6 +20,7 @@ from . import (
     freq,
     geometry,
     io,
+    ml,
     morph,
     noise,
     segment,
@@ -246,6 +247,56 @@ def _compress(image, p):
         f"PSNR {score:.2f} dB"
     )
     return decoded, summary
+
+
+def _face(image, p):
+    result, faces = ml.detect_faces(
+        image, p["scale_factor"], p["min_neighbors"], p["min_size"]
+    )
+    return result, f"faces found: {len(faces)}"
+
+
+def _qr(image, p):
+    result, texts = ml.detect_qr(image)
+    if not texts:
+        return result, "no QR code decoded"
+    return result, "QR: " + " | ".join(texts)
+
+
+def _inpaint(image, p):
+    result = ml.inpaint(
+        image, p["mask"], p["rect"], p["inpaint_radius"], p["inpaint_method"]
+    )
+    return result, "inpainted"
+
+
+def _ocr(image, p):
+    result, lines = ml.ocr(image, p["lang"], p["gpu"])
+    return result, ("OCR: " + " | ".join(lines)) if lines else "no text found"
+
+
+def _remove_bg(image, p):
+    result, message = ml.remove_background(image)
+    return result, message
+
+
+def _detect(image, p):
+    result, labels = ml.detect_objects(image, p["model"], p["conf"])
+    return result, ("objects: " + ", ".join(labels)) if labels else "no objects found"
+
+
+def _classify(image, p):
+    predictions = ml.classify(image, p["model_path"], p["top_k"])
+    lines = [f"  {name}: {probability * 100.0:.1f}%" for name, probability in predictions]
+    return None, "predictions:\n" + "\n".join(lines)
+
+
+def _superres(image, p):
+    result = ml.super_resolve(image, p["sr_scale"], p["model_path"])
+    return result, (
+        f"upscaled {basics.info(image)['resolution']} -> "
+        f"{basics.info(result)['resolution']}"
+    )
 
 
 def _build_operations():
@@ -789,6 +840,79 @@ def _build_operations():
             "compress-chart",
             "plot JPEG size / PSNR against quality",
             lambda image, p: (analysis.compression_chart(image), ""),
+        ),
+        Op(
+            "face",
+            "detect frontal faces (Haar cascade, no extra deps)",
+            _face,
+            (
+                Param("scale_factor", "float", 1.1, "scale pyramid factor"),
+                Param("min_neighbors", "int", 5, "min neighbours per face"),
+                Param("min_size", "int", 30, "minimum face size in pixels"),
+            ),
+        ),
+        Op(
+            "qr",
+            "decode QR codes",
+            _qr,
+        ),
+        Op(
+            "inpaint",
+            "remove a masked region and fill it in",
+            _inpaint,
+            (
+                Param("mask", "str", None, "binary mask image path"),
+                Param("rect", "str", None, "rectangle x,y,w,h to inpaint"),
+                Param("inpaint_radius", "int", 3, "inpaint neighbourhood radius"),
+                Param(
+                    "inpaint_method",
+                    "choice",
+                    "telea",
+                    "inpaint algorithm",
+                    ("ns", "telea"),
+                ),
+            ),
+        ),
+        Op(
+            "ocr",
+            "read text with EasyOCR (needs easyocr)",
+            _ocr,
+            (
+                Param("lang", "str", "en", "comma-separated languages, e.g. en,bn"),
+                Param("gpu", "bool", False, "use GPU if available"),
+            ),
+        ),
+        Op(
+            "remove-bg",
+            "cut out the subject (rembg, GrabCut fallback)",
+            _remove_bg,
+        ),
+        Op(
+            "detect",
+            "YOLO object detection (needs ultralytics)",
+            _detect,
+            (
+                Param("model", "str", "yolov8n.pt", "YOLO model name or path"),
+                Param("conf", "float", 0.25, "confidence threshold"),
+            ),
+        ),
+        Op(
+            "classify",
+            "ImageNet classification (needs onnxruntime)",
+            _classify,
+            (
+                Param("model_path", "str", None, "ONNX model path (default: MobileNetV2)"),
+                Param("top_k", "int", 5, "number of predictions"),
+            ),
+        ),
+        Op(
+            "superres",
+            "2x super-resolution (needs opencv-contrib-python)",
+            _superres,
+            (
+                Param("sr_scale", "int", 2, "upscale factor (only 2 supported)"),
+                Param("model_path", "str", None, "FSRCNN .pb model path"),
+            ),
         ),
     ]
     return {op.name: op for op in registered}
