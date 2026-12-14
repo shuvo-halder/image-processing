@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "improc-toolkit"
+version = "0.2.0"
+description = "A small, readable image-processing toolkit (CLI, Colab and Gradio)"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+    "numpy>=1.21",
+    "opencv-python>=4.5",
+    "matplotlib>=3.4",
+    "pillow>=9.0",
+]
+
+[project.optional-dependencies]
+ui = ["gradio>=4.0"]
+ml = [
+    "easyocr>=1.7",
+    "rembg>=2.0",
+    "ultralytics>=8.0",
+    "onnxruntime>=1.16",
+]
+
+[project.scripts]
+improc = "improc.cli:main"
+
+[tool.setuptools]
+packages = ["improc"]

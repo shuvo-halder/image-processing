@@ -921,7 +921,7 @@ def _build_operations():
 OPERATIONS = _build_operations()
 
 
-def _coerce(param, value):
+def coerce_value(param, value):
     if param.kind == "int":
         return int(value)
     if param.kind == "float":
@@ -963,7 +963,7 @@ def resolve_params(declared, raw):
         if value is None:
             resolved[param.name] = None
             continue
-        resolved[param.name] = _coerce(param, value)
+        resolved[param.name] = coerce_value(param, value)
 
     for key, value in raw.items():
         if key.startswith("_"):

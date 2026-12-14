@@ -21,9 +21,13 @@ from . import (
     morph,
     noise,
     ops,
+    pipeline,
+    presets,
     segment,
     stitch,
+    ui,
     utils,
+    video,
 )
 
 __all__ = [
@@ -42,8 +46,12 @@ __all__ = [
     "morph",
     "noise",
     "ops",
+    "pipeline",
+    "presets",
     "segment",
     "stitch",
+    "ui",
     "utils",
+    "video",
 ]
 __version__ = "0.1.0"

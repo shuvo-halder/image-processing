@@ -51,14 +51,29 @@ def load_image(source):
         return _decode(handle.read())
 
 
-def save_image(path, image):
-    """Write ``image`` to ``path`` and return the path that was written."""
+def save_image(path, image, quality=None):
+    """Write ``image`` to ``path`` and return the path that was written.
+
+    ``quality`` (1-100) is used for JPEG and WebP output and ignored for
+    lossless formats.
+    """
     root, extension = os.path.splitext(path)
     if not extension:
         extension = ".png"
         path = root + extension
 
-    ok, buffer = cv2.imencode(extension, image)
+    params = []
+    lowered = extension.lower()
+    if quality is not None and lowered in (".jpg", ".jpeg", ".webp"):
+        quality = max(1, min(100, int(quality)))
+        code = (
+            cv2.IMWRITE_JPEG_QUALITY
+            if lowered in (".jpg", ".jpeg")
+            else cv2.IMWRITE_WEBP_QUALITY
+        )
+        params = [int(code), quality]
+
+    ok, buffer = cv2.imencode(extension, image, params)
     if not ok:
         raise ImageLoadError(f"could not encode image as {extension!r}")
 
