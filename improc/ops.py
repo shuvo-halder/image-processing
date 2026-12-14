@@ -9,16 +9,21 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from . import (
+    analysis,
     basics,
     color,
     compose,
     edges,
     enhance,
+    features,
     filters,
+    freq,
     geometry,
     io,
     morph,
     noise,
+    segment,
+    stitch,
     utils,
 )
 
@@ -160,6 +165,87 @@ def _watermark(image, p):
 def _noise(image, p):
     result = noise.add_noise(image, p["kind"], p["level"], p["seed"])
     return result, f"noise: {p['kind']} (level {p['level']})"
+
+
+def _template_match(image, p):
+    template = io.load_image(p["template"])
+    result = features.template_match(
+        image, template, p["match_threshold"], p["match_method"]
+    )
+    return result, f"template: {p['template']}"
+
+
+def _feature_match(image, p):
+    other = io.load_image(p["other"])
+    result = features.match_features(image, other, p["max_features"], p["ratio"])
+    return result, f"feature matching with {p['other']}"
+
+
+def _grabcut(image, p):
+    return segment.grabcut(image, p["rect"], p["iterations"]), "grabcut foreground extracted"
+
+
+def _source_list(value):
+    """Accept 'a.jpg,b.jpg', a list of sources, or one already-loaded image."""
+    if isinstance(value, str):
+        return [part.strip() for part in value.split(",") if part.strip()]
+    if isinstance(value, (list, tuple)):
+        return list(value)
+    return [value]
+
+
+def _stitch(image, p):
+    others = [io.load_image(source) for source in _source_list(p["others"])]
+    result = stitch.stitch([image] + others, p["stitch_mode"])
+    size = basics.info(result)["resolution"]
+    return result, f"stitched {1 + len(others)} images -> {size}"
+
+
+def _metrics(image, p):
+    reference = io.load_image(p["reference"])
+    summary = "\n".join(
+        [
+            f"MSE  : {analysis.mse(image, reference):.2f}",
+            f"PSNR : {analysis.psnr(image, reference):.2f} dB",
+            f"SSIM : {analysis.ssim(image, reference):.4f}",
+        ]
+    )
+    return None, summary
+
+
+def _stats(image, p):
+    return None, analysis.format_stats(analysis.image_stats(image))
+
+
+def _contour_stats(image, p):
+    rows = analysis.contour_stats(image, p["min_area"])
+    lines = [f"contours: {len(rows)}"]
+    for index, row in enumerate(rows[:10], start=1):
+        x, y, w, h = row["bbox"]
+        cx, cy = row["centroid"]
+        lines.append(
+            f"  #{index}: area={row['area']:.0f} "
+            f"bbox=({x},{y},{w},{h}) centroid=({cx:.1f},{cy:.1f})"
+        )
+    if len(rows) > 10:
+        lines.append(f"  ... and {len(rows) - 10} more")
+    return None, "\n".join(lines)
+
+
+def _exif(image, p):
+    source = p.get("_source")
+    if not source or str(source).lower().startswith(("http://", "https://")):
+        return None, "EXIF needs a local source file"
+    return None, analysis.format_exif(analysis.exif_data(source))
+
+
+def _compress(image, p):
+    decoded, size, score = analysis.compress(image, p["jpeg_quality"])
+    summary = (
+        f"JPEG quality {p['jpeg_quality']}: {size / 1024.0:.1f} KB, "
+        f"PSNR {score:.2f} dB"
+    )
+    return decoded, summary
 
 
 def _build_operations():
@@ -497,6 +583,212 @@ def _build_operations():
                 Param("level", "float", 25.0, "noise strength"),
                 Param("seed", "int", 0, "random seed"),
             ),
+        ),
+        Op(
+            "hough-lines",
+            "detect straight lines (Hough transform)",
+            lambda image, p: (
+                features.hough_lines(
+                    image, p["lines_threshold"], p["min_length"], p["max_gap"]
+                ),
+                "hough lines drawn",
+            ),
+            (
+                Param("lines_threshold", "int", 80, "accumulator threshold"),
+                Param("min_length", "int", 50, "minimum line length"),
+                Param("max_gap", "int", 10, "maximum gap between segments"),
+            ),
+        ),
+        Op(
+            "hough-circles",
+            "detect circles (Hough transform)",
+            lambda image, p: (
+                features.hough_circles(
+                    image,
+                    p["dp"],
+                    p["min_dist"],
+                    p["param1"],
+                    p["param2"],
+                    p["min_radius"],
+                    p["max_radius"],
+                ),
+                "circles drawn",
+            ),
+            (
+                Param("dp", "float", 1.2, "accumulator resolution ratio"),
+                Param("min_dist", "int", 30, "minimum distance between centres"),
+                Param("param1", "int", 100, "Canny high threshold"),
+                Param("param2", "int", 30, "accumulator threshold"),
+                Param("min_radius", "int", 10, "minimum radius"),
+                Param("max_radius", "int", 100, "maximum radius"),
+            ),
+        ),
+        Op(
+            "corners",
+            "detect corner points (Shi-Tomasi)",
+            lambda image, p: (
+                features.corners(
+                    image, p["max_corners"], p["quality"], p["min_distance"]
+                ),
+                "corners marked",
+            ),
+            (
+                Param("max_corners", "int", 100, "max corners to return"),
+                Param("quality", "float", 0.01, "quality level (0-1)"),
+                Param("min_distance", "int", 10, "minimum distance between corners"),
+            ),
+        ),
+        Op(
+            "template-match",
+            "find a template image inside the image",
+            _template_match,
+            (
+                Param(
+                    "template",
+                    "str",
+                    None,
+                    "template image path or URL",
+                    required=True,
+                ),
+                Param(
+                    "match_method",
+                    "choice",
+                    "ccoeff_normed",
+                    "matching method",
+                    tuple(features.MATCH_METHODS),
+                ),
+                Param("match_threshold", "float", 0.8, "minimum confidence (0-1)"),
+            ),
+        ),
+        Op(
+            "feature-match",
+            "ORB feature matching with another image",
+            _feature_match,
+            (
+                Param(
+                    "other",
+                    "str",
+                    None,
+                    "second image path or URL",
+                    required=True,
+                ),
+                Param("max_features", "int", 500, "max ORB features"),
+                Param("ratio", "float", 0.75, "Lowe ratio test"),
+            ),
+        ),
+        Op(
+            "kmeans",
+            "k-means colour quantization",
+            lambda image, p: (
+                segment.kmeans_quantize(image, p["colors"], p["attempts"]),
+                f"quantized to {p['colors']} colours",
+            ),
+            (
+                Param("colors", "int", 5, "number of colours"),
+                Param("attempts", "int", 3, "k-means attempts"),
+            ),
+        ),
+        Op(
+            "grabcut",
+            "GrabCut foreground extraction",
+            _grabcut,
+            (
+                Param(
+                    "rect",
+                    "str",
+                    None,
+                    "foreground rectangle x,y,w,h (default: 10% margin)",
+                ),
+                Param("iterations", "int", 1, "grabcut iterations"),
+            ),
+        ),
+        Op(
+            "watershed",
+            "marker-based watershed segmentation",
+            lambda image, p: (
+                segment.watershed(image, p["marker_threshold"]),
+                "watershed boundaries drawn",
+            ),
+            (
+                Param(
+                    "marker_threshold",
+                    "float",
+                    0.5,
+                    "distance-transform ratio for sure foreground",
+                ),
+            ),
+        ),
+        Op(
+            "fft",
+            "frequency-domain low-pass / high-pass filter",
+            lambda image, p: (
+                freq.fft_filter(image, p["fft_kind"], p["fft_radius"]),
+                f"fft {p['fft_kind']}",
+            ),
+            (
+                Param(
+                    "fft_kind",
+                    "choice",
+                    "lowpass",
+                    "filter type",
+                    freq.FFT_KINDS,
+                ),
+                Param("fft_radius", "int", 30, "cut-off radius in pixels"),
+            ),
+        ),
+        Op(
+            "stitch",
+            "stitch images into a panorama",
+            _stitch,
+            (
+                Param(
+                    "others",
+                    "str",
+                    None,
+                    "comma-separated extra image paths",
+                    required=True,
+                ),
+                Param(
+                    "stitch_mode",
+                    "choice",
+                    "panorama",
+                    "stitching mode",
+                    stitch.STITCH_MODES,
+                ),
+            ),
+        ),
+        Op(
+            "metrics",
+            "compare with a reference image (MSE / PSNR / SSIM)",
+            _metrics,
+            (
+                Param(
+                    "reference",
+                    "str",
+                    None,
+                    "reference image path or URL",
+                    required=True,
+                ),
+            ),
+        ),
+        Op("stats", "pixel statistics (mean, std, min, max)", _stats),
+        Op(
+            "contour-stats",
+            "contour area, bounding box and centroid",
+            _contour_stats,
+            (Param("min_area", "float", 0.0, "ignore smaller contours"),),
+        ),
+        Op("exif", "read EXIF metadata from the source file", _exif),
+        Op(
+            "compress",
+            "JPEG round-trip: file size and PSNR",
+            _compress,
+            (Param("jpeg_quality", "int", 75, "JPEG quality (1-100)"),),
+        ),
+        Op(
+            "compress-chart",
+            "plot JPEG size / PSNR against quality",
+            lambda image, p: (analysis.compression_chart(image), ""),
         ),
     ]
     return {op.name: op for op in registered}

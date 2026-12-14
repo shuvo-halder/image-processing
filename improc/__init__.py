@@ -6,32 +6,42 @@ locally (app.py) and inside Google Colab (colab_demo.ipynb).
 """
 
 from . import (
+    analysis,
     basics,
     color,
     compose,
     edges,
     enhance,
+    features,
     filters,
+    freq,
     geometry,
     io,
     morph,
     noise,
     ops,
+    segment,
+    stitch,
     utils,
 )
 
 __all__ = [
+    "analysis",
     "basics",
     "color",
     "compose",
     "edges",
     "enhance",
+    "features",
     "filters",
+    "freq",
     "geometry",
     "io",
     "morph",
     "noise",
     "ops",
+    "segment",
+    "stitch",
     "utils",
 ]
 __version__ = "0.1.0"

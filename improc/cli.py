@@ -74,6 +74,11 @@ def build_parser():
     parser.add_argument("--out", help="output path (single image mode)")
     parser.add_argument("--outdir", help="output directory (batch mode)")
     parser.add_argument("--show", action="store_true", help="show a before/after window")
+    parser.add_argument(
+        "--compare",
+        action="store_true",
+        help="also save a before/after comparison image",
+    )
     parser.add_argument("--quiet", action="store_true", help="only print errors")
 
     specs = collect_flag_specs(OPERATIONS)
@@ -131,6 +136,13 @@ def run_single(args, explicit):
     if not args.quiet:
         print(f"saved: {output}")
 
+    if args.compare:
+        comparison = utils.side_by_side(image, result, labels=("Input", args.op))
+        compare_path = f"{os.path.splitext(output)[0]}_compare.png"
+        save_image(compare_path, comparison)
+        if not args.quiet:
+            print(f"saved comparison: {compare_path}")
+
     if args.show:
         show_pair(image, result, args.op)
     return 0
@@ -166,6 +178,12 @@ def run_batch(args, explicit):
         stem = os.path.splitext(name)[0]
         output = os.path.join(args.outdir, f"{stem}_{args.op}.png")
         save_image(output, result)
+        if args.compare:
+            comparison = utils.side_by_side(image, result, labels=("Input", args.op))
+            compare_path = os.path.join(
+                args.outdir, f"{stem}_{args.op}_compare.png"
+            )
+            save_image(compare_path, comparison)
         done += 1
         if not args.quiet:
             print(f"{name} -> {output}")
