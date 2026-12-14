@@ -1,0 +1,9 @@
+# Optional extras for the ML operations in improc/ml.py.
+# Install with:  pip install -r requirements-ml.txt
+# These pull in large packages (PyTorch, ONNX, model zoo), so they are kept
+# out of the core requirements.txt. Face detection, QR and inpainting do not
+# need any of them.
+easyocr>=1.7
+rembg>=2.0
+ultralytics>=8.0
+onnxruntime>=1.16
