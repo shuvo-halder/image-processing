@@ -5,7 +5,7 @@ Nothing here prints, shows or saves on its own, so the exact same code runs
 locally (app.py) and inside Google Colab (colab_demo.ipynb).
 """
 
-from . import basics, edges, enhance, filters, io, morph, utils
+from . import basics, edges, enhance, filters, io, morph, ops, utils
 
-__all__ = ["basics", "edges", "enhance", "filters", "io", "morph", "utils"]
+__all__ = ["basics", "edges", "enhance", "filters", "io", "morph", "ops", "utils"]
 __version__ = "0.1.0"
